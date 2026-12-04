@@ -242,6 +242,9 @@ A: Light Inpaint uses a video-specific neural network model, whereas Light Inpai
 **Q: In Live3D, when torch.compile or TensorRT is enabled and letterbox removal is turned on, the screen appears to freeze.**<br>
 A. It is not frozen. Removing the letterbox crops the frame and changes the depth model's input size, so torch.compile is recompiling, or TensorRT is building a new engine, for the new size. Depending on the model, this takes about 1–2 minutes with torch.compile and can take a few minutes with TensorRT. Once it finishes, the video resumes automatically. If the screen is still frozen after several minutes, turn letterbox removal off again and wait a moment, the video will resume playing.
 
+**Q: In OpenXR mode, the screen zooms in and out randomly or drifts far away.**<br>
+A: Please disable the Hand Tracking feature on your VR headset to prevent this malfunction.
+
 ---
 
 ## Credits (Acknowledgements)
