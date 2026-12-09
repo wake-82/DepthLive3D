@@ -20,7 +20,7 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 
 **Version 3.5.1 Update Notes**<br>
 
-**■Live3D**
+**■ Live3D**
 * Added an estimated remaining time display to the UI during conversion.
 
 ## Requirements
