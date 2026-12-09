@@ -17,15 +17,11 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 - VDA-S, Depth Resolution 630, 3D Strength 3.0, Convergence 0.5, Edge Fix 1, Flicker Reduction OFF, Depth AA OFF, Depth Linear Compression ON, Medium Inpaint (Conversion 3D Only)
 
 ## Updates
-**Version 3.5 Update Notes**<br>
 
-**■ General**
-* Added the **Depth Anything 3 Mono Large** model.
-* Added an **Auto Convergence** feature.
-  Raising the Convergence value above 1.0 switches it to Auto Convergence.
+**Version 3.5.1 Update Notes**<br>
 
-**■ Conversion3D**
-* Added an **image conversion** feature.
+**■Live3D**
+* Added an estimated remaining time display to the UI during conversion.
 
 ## Requirements
 
