@@ -17,15 +17,10 @@ DepthLive3D는 AI 기반 뎁스맵 기술로 PC 화면을 실시간으로 3D로 
 - VDA-S, Depth Resolution 630, 3D Strength 3.0, Convergence 0.5, Edge Fix 1, Flicker Reduction OFF, Depth AA OFF, Depth Linear Compression ON, Medium Inpaint (Conversion 3D 전용)
 
 ## 업데이트
-**버전 3.5 업데이트 내역**<br>
+**버전 3.5.1 업데이트 내역**<br>
 
-**■ 일반**
-* **뎁스 애니씽 3 모노 라지(Depth Anything 3 Mono Large)** 모델을 추가했습니다.
-* **자동 컨버전스** 기능을 추가했습니다.
-  컨버전스 값을 1.0 이상으로 높이면 자동 컨버전스로 전환됩니다.
-
-**■ Conversion3D**
-* **이미지 변환** 기능을 추가했습니다.
+**■ Live3D**
+* **변환 시 남은 예상 시간이 UI에 표시되도록 추가했습니다.
 
 ## 요구 사항
 
