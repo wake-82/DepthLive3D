@@ -2,6 +2,8 @@
 from __future__ import annotations
 import os
 import sys 
+import time as _boot_time
+_PROC_T0 = _boot_time.time()   # process start: base of the loading-time display
 
 def _early_get_cpu_headroom_ratio(default: float = 0.5) -> float:
     argv = sys.argv
@@ -3973,6 +3975,7 @@ class _BuildStatus:
         self._hist = None
         self.on_begin = None        # optional callback(entry), called (outside the lock) whenever a build starts
         self.last_end = 0.0         # time.time() of the most recent build end
+        self._done = []             # finished builds of this process: (kind, action, seconds, ok)
 
     def active(self) -> bool:
         """True while any TensorRT / torch.compile build is running (entries older than 1 h are ignored)."""
@@ -4034,6 +4037,52 @@ class _BuildStatus:
             if self._stack:
                 self._stack[-1]["note"] = note
 
+    def set_progress(self, kind, frac, t_start):
+        """TensorRT builder progress (0..1, from IProgressMonitor) -> smoothed prediction of the builder's total seconds.
+        Used for the remaining time when no earlier build time is known (first engine build)."""
+        now = time.time()
+        with self._lock:
+            for e in reversed(self._stack):
+                if e["kind"] == kind:
+                    e["prog"] = float(frac)
+                    e["prog_t0"] = float(t_start)
+                    if frac >= 0.03 and now > t_start:
+                        pred = (now - t_start) / frac
+                        old = e.get("prog_pred")
+                        e["prog_pred"] = pred if old is None else (0.7 * old + 0.3 * pred)
+                    return
+
+    @staticmethod
+    def prog_remaining(e):
+        """Remaining seconds from the builder progress of build entry `e`; None = not known, -2.0 = almost done."""
+        try:
+            pred, t0 = e.get("prog_pred"), e.get("prog_t0")
+            if not pred or not t0:
+                return None
+            r = pred - (time.time() - t0)
+            return r if r > 0 else -2.0
+        except Exception:
+            return None
+
+    def snapshot(self):
+        """(innermost running build as a dict or None, list of finished builds) - used by the loading-time display."""
+        with self._lock:
+            top = dict(self._stack[-1]) if self._stack else None
+            return top, list(self._done)
+
+    def hist_get(self, key):
+        with self._lock:
+            v = self._load_hist().get(key)
+        try:
+            return float(v) if v else None
+        except Exception:
+            return None
+
+    def hist_put(self, key, val):
+        with self._lock:
+            self._load_hist()[key] = val
+            self._save_hist()
+
     def end(self, e, ok=True, record=True):
         with self._lock:
             try:
@@ -4042,6 +4091,7 @@ class _BuildStatus:
                 pass
             dur = float(e.get("offset", 0.0)) + (time.time() - e["t0"])
             self.last_end = time.time()
+            self._done.append((e["kind"], e["action"], float(dur), bool(ok)))
             if ok and record and dur >= 0.5:
                 h = self._load_hist()
                 k_exact, k_any = self._keys(e)
@@ -4072,7 +4122,13 @@ class _BuildStatus:
         if e.get("note"):
             l3 = str(e["note"])
         elif est is None:
-            l3 = f"Elapsed {self._fmt(elapsed)} | Remaining: unknown"
+            _pr = self.prog_remaining(e)
+            if _pr is None:
+                l3 = f"Elapsed {self._fmt(elapsed)} | Remaining: unknown"
+            elif _pr >= 0:
+                l3 = f"Elapsed {self._fmt(elapsed)} | Remaining ~{self._fmt(_pr)}"
+            else:
+                l3 = f"Elapsed {self._fmt(elapsed)} | Almost done"
         elif elapsed <= est * 1.15:
             l3 = f"Elapsed {self._fmt(elapsed)} | Remaining ~{self._fmt(est - elapsed)}"
         else:
@@ -4080,6 +4136,215 @@ class _BuildStatus:
         return [l1, l2, l3]
 
 _BUILD_STATUS = _BuildStatus()
+
+# ---------------------------------------------------------------------------
+# Loading-time display (whole start-up, from "3D start" until the output window opens).
+# A small thread prints "SYNC_LOADING:<stage>:<remaining seconds>" once a second; the GUI shows it under the
+# Start button (remaining: -1 = unknown, -2 = almost done). The estimate is the total start-up time of the previous
+# run with the same settings (build_time_history.json). Because a TensorRT engine is only built once, two values are
+# kept per setting: "warm" (engines were already cached) and "cold" (an engine was rebuilt in that run).
+# ---------------------------------------------------------------------------
+class _StartupProgress:
+    def __init__(self):
+        self._thread = None
+        self._window = threading.Event()   # set once the output window / OpenXR viewer object exists
+        self._key = None
+        self._warm = None
+        self._cold = None
+        self._cold_trt = 0.0
+
+    @staticmethod
+    def _make_key(args):
+        def g(n, d=""):
+            return getattr(args, n, d)
+        return "Startup|" + "|".join(str(x) for x in (
+            g("depth_model"), str(g("mode", "openxr")).lower(),
+            int(bool(g("compile", False))), int(bool(g("tensorrt", False))), int(bool(g("hybrid", False))),
+            g("warp_fill_mode"), g("input_size"), g("process_size"),
+            int(bool(str(g("video", "") or "").strip()))))
+
+    def start(self, args):
+        if self._thread is not None:
+            return
+        try:
+            self._key = self._make_key(args)
+            warm = _BUILD_STATUS.hist_get(self._key + "|warm")
+            cold = _BUILD_STATUS.hist_get(self._key + "|cold")
+            cold_trt = _BUILD_STATUS.hist_get(self._key + "|coldtrt") or 0.0
+            if warm is None and cold is not None:
+                warm = max(1.0, cold - cold_trt)     # the cached-engine run is the cold run minus the engine build
+            self._warm, self._cold, self._cold_trt = warm, cold, cold_trt
+        except Exception:
+            self._key = None
+        self._thread = threading.Thread(target=self._loop, name="startup-progress", daemon=True)
+        self._thread.start()
+
+    def mark_window_created(self):
+        self._window.set()
+
+    @staticmethod
+    def _is_trt_rebuild(d):
+        return d is not None and d.get("kind") == "TensorRT" and d.get("action") == "rebuilt"
+
+    def _estimate(self, elapsed, top, done):
+        """-> (stage, remaining) ; remaining: seconds, None = unknown, -2 = almost done."""
+        rebuilt = [d for d in done if d[0] == "TensorRT" and d[1] == "rebuilt" and d[3]]
+        top_rb = self._is_trt_rebuild(top)
+        # Running build: remaining from the earlier build time; when there is none (first build) or it was exceeded,
+        # from the TensorRT builder progress. b_rem: seconds, -2.0 = almost done, None = unknown.
+        b_el, b_rem = 0.0, None
+        if top is not None:
+            est = top.get("est")
+            b_el = float(top.get("offset", 0.0)) + (time.time() - top["t0"])
+            if est and b_el <= est * 1.15:
+                b_rem = est - b_el
+            else:
+                b_rem = _BuildStatus.prog_remaining(top)
+                if b_rem is None and est:
+                    b_rem = -2.0
+        total = None
+        if rebuilt or top_rb:                     # an engine is (or was) being built in this run
+            if self._cold is not None:
+                total = self._cold
+            elif self._warm is not None:
+                extra = sum(d[2] for d in rebuilt)
+                if top_rb:
+                    if top.get("est"):
+                        extra = extra + max(float(top["est"]), b_el)
+                    elif b_rem is not None:
+                        extra = extra + b_el + max(0.0, b_rem)
+                    else:
+                        extra = None
+                total = (self._warm + extra) if extra is not None else None
+        else:
+            total = self._warm
+        rem = None if total is None else (total - elapsed)
+        stage = "load"
+        if top is not None:
+            if top.get("kind") == "TensorRT":
+                stage = "trt_load" if top.get("action") == "loaded" else "trt_build"
+            else:
+                stage = "compile"
+            if b_rem is not None:
+                if b_rem >= 0:
+                    rem = b_rem if rem is None else max(rem, b_rem)
+                elif rem is None:
+                    rem = -2
+        if rem is not None and rem < 0:
+            rem = -2
+        return stage, rem
+
+    def _loop(self):
+        while True:
+            try:
+                el = time.time() - _PROC_T0
+                if self._window.is_set() and _OPENXR_START_GATE.is_set():
+                    self._finish(el)
+                    return
+                top, done = _BUILD_STATUS.snapshot()
+                stage, rem = self._estimate(el, top, done)
+                r = -1 if rem is None else (-2 if rem == -2 else int(round(rem)))
+                print(f"SYNC_LOADING:{stage}:{r}", flush=True)
+            except Exception:
+                pass
+            time.sleep(1.0)
+
+    def _finish(self, el):
+        try:
+            _top, done = _BUILD_STATUS.snapshot()
+            rebuilt = [d for d in done if d[0] == "TensorRT" and d[1] == "rebuilt" and d[3]]
+            if self._key and el >= 1.0:
+                if rebuilt:
+                    _BUILD_STATUS.hist_put(self._key + "|cold", round(el, 1))
+                    _BUILD_STATUS.hist_put(self._key + "|coldtrt", round(sum(d[2] for d in rebuilt), 1))
+                else:
+                    _BUILD_STATUS.hist_put(self._key + "|warm", round(el, 1))
+        except Exception:
+            pass
+        finally:
+            print("SYNC_LOADING:done", flush=True)
+
+_STARTUP_PROGRESS = _StartupProgress()
+
+def _trt_attach_progress_monitor(trt, config, tag):
+    """Hook the TensorRT builder progress (IProgressMonitor, TRT 10) so the first engine build gets a remaining-time
+    estimate (loading display + output overlay). Never raises; returns the monitor (the caller must keep the reference
+    until the build has ended) or None when the TensorRT version has no progress monitor."""
+    try:
+        base = getattr(trt, "IProgressMonitor", None)
+        if base is None or not hasattr(config, "progress_monitor"):
+            return None
+
+        class _Mon(base):
+            def __init__(self):
+                base.__init__(self)
+                self.ph = {}        # phase name -> [parent, nb_steps, steps done, finished]
+                self.stack = []     # started and not yet finished phases
+                self.t0 = None      # first phase start = start of the real builder work
+                self.best = 0.0
+                self.nlog = 0
+
+            def _phase_frac(self, name, depth):
+                p = self.ph[name]
+                if p[3]:
+                    return 1.0
+                child = 0.0
+                if depth < 6:
+                    for c in self.stack:
+                        cp = self.ph.get(c)
+                        if cp is not None and cp[0] == name and not cp[3]:
+                            child = self._phase_frac(c, depth + 1)
+                            break
+                return min(1.0, (p[2] + child) / max(1, p[1]))
+
+            def _report(self):
+                roots = [n for n, p in self.ph.items() if p[0] is None and not p[3]]
+                if not roots:
+                    return                       # between two top-level phases: keep the last value
+                self.best = max(self.best, self._phase_frac(roots[-1], 0))
+                _BUILD_STATUS.set_progress("TensorRT", min(self.best, 0.999), self.t0 or time.time())
+
+            def phase_start(self, phase_name, parent_phase, nb_steps):
+                try:
+                    if self.t0 is None:
+                        self.t0 = time.time()
+                    self.ph[phase_name] = [(parent_phase or None), max(1, int(nb_steps)), 0, False]
+                    self.stack.append(phase_name)
+                    self.nlog += 1
+                    if self.nlog <= 24:          # a few lines are enough to see how the builder reports its phases
+                        print(f"[TensorRT] {tag} build phase: {phase_name} (parent={parent_phase or '-'}, steps={nb_steps})",
+                              flush=True)
+                except Exception:
+                    pass
+
+            def step_complete(self, phase_name, step):
+                try:
+                    p = self.ph.get(phase_name)
+                    if p is not None:
+                        p[2] = max(p[2], min(int(step), p[1]))
+                    self._report()
+                except Exception:
+                    pass
+                return True                      # True = keep building
+
+            def phase_finish(self, phase_name):
+                try:
+                    p = self.ph.get(phase_name)
+                    if p is not None:
+                        p[3] = True
+                        p[2] = p[1]
+                    if phase_name in self.stack:
+                        self.stack.remove(phase_name)
+                    self._report()
+                except Exception:
+                    pass
+
+        mon = _Mon()
+        config.progress_monitor = mon
+        return mon
+    except Exception as e:
+        print(f"[TensorRT] {tag}: build progress monitor not available ({e})", flush=True)
+        return None
 
 # ---------------------------------------------------------------------------
 # CUDA-capture quiet window.
@@ -5170,6 +5435,7 @@ class TensorRTDepthModel:
             config.set_flag(trt.BuilderFlag.FP16)
         config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, self._workspace)
         self._configure_builder(builder, network, config)
+        _mon = _trt_attach_progress_monitor(trt, config, self._tag)   # progress -> remaining time (keep the reference)
         _quiet = _cuda_quiet_begin()
         try:
             serialized = builder.build_serialized_network(network, config)
@@ -15164,6 +15430,10 @@ TEXTS = {
         "confirm_reset": "Reset all settings to default?", "yes": "Yes", "no": "No",
         "error_range": "Error: Unsupported value.\n{msg}", "script_not_found": "Cannot find engine.",
         "already_running": "Already running.", "started": "Conversion started.", "stopped": "Conversion stopped.",
+        "loading_starting": "Starting the program...", "loading_load": "Loading models...",
+        "loading_trt_load": "Loading the TensorRT engine...", "loading_trt_build": "Building the TensorRT engine...",
+        "loading_compile": "Compiling with torch.compile...", "loading_elapsed": "Elapsed", "loading_remaining": "Remaining",
+        "loading_unknown": "unknown", "loading_almost": "almost done",
         "invalid_hotkey": "Invalid hotkey format.", "applied": "Settings saved successfully.",
         "restart_notice": "To apply hotkeys/mouse settings, please restart the program.",
         "hk_placeholder": "Click & press key / Backspace to clear",
@@ -15270,6 +15540,10 @@ TEXTS = {
         "confirm_reset": "모든 설정을 기본값으로 초기화하시겠습니까?", "yes": "예", "no": "아니오",
         "error_range": "오류: 지원하지 않는 값입니다.\n{msg}", "script_not_found": "엔진을 찾을 수 없습니다.",
         "already_running": "이미 실행 중입니다.", "started": "변환이 시작되었습니다.", "stopped": "변환이 중지되었습니다.",
+        "loading_starting": "프로그램을 시작하는 중...", "loading_load": "모델을 불러오는 중...",
+        "loading_trt_load": "TensorRT 엔진을 불러오는 중...", "loading_trt_build": "TensorRT 엔진을 만드는 중...",
+        "loading_compile": "torch.compile 컴파일 중...", "loading_elapsed": "경과", "loading_remaining": "남은 시간",
+        "loading_unknown": "알 수 없음", "loading_almost": "거의 완료",
         "invalid_hotkey": "잘못된 단축키 형식입니다.", "applied": "설정이 저장되었습니다.",
         "restart_notice": "단축키/마우스 설정을 적용하려면 프로그램을 다시 시작해 주세요.",
         "hk_placeholder": "클릭 후 키 입력 / Backspace로 지우기",
@@ -16257,6 +16531,11 @@ class Live3DGui(QMainWindow):
         btn_row.addWidget(self.btn_start, stretch=1)
         btn_row.addWidget(self.btn_stop, stretch=1)
         root.addLayout(btn_row)
+
+        self.lbl_loading = QLabel()
+        self.lbl_loading.setWordWrap(True)
+        self.lbl_loading.setVisible(False)
+        root.addWidget(self.lbl_loading)
 
         self.lbl_log = QLabel()
         root.addWidget(self.lbl_log)
@@ -17661,12 +17940,14 @@ class Live3DGui(QMainWindow):
 
         self.process.readyReadStandardOutput.connect(self._on_stdout)
         self.process.finished.connect(self._on_finished)
+        self.process.errorOccurred.connect(self._on_process_error)
         self._depth_preview_on = False
         self._update_depth_preview_label()
         self.process.start(cmd[0], cmd[1:])
         self.btn_start.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.log.append(self.t("started"))
+        self._loading_begin()
 
         self._send_vr_panel()
         self._send_vr_bg()
@@ -17687,6 +17968,7 @@ class Live3DGui(QMainWindow):
             self.log.append(self.t("stopped"))
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
+        self._loading_end()
         if self.chk_auto_crop.isChecked():
             self.chk_auto_crop.blockSignals(True)
             self.chk_auto_crop.setChecked(False)
@@ -17960,6 +18242,18 @@ class Live3DGui(QMainWindow):
                         self._vr_height_offset = y
                     except Exception:
                         pass
+                elif line.startswith("SYNC_LOADING:"):
+                    try:
+                        _p = line.strip().split(":")
+                        if _p[1] == "done":
+                            self._loading_end()
+                        elif getattr(self, "_loading_active", False):
+                            self._loading_stage = _p[1] if ("loading_" + _p[1]) in TEXTS["en"] else "load"
+                            self._loading_remain = int(_p[2])
+                            self._loading_msg_t = time.time()
+                            self._loading_render()
+                    except Exception:
+                        pass
                 elif line.startswith("[OpenXR] drawing frame") or line.startswith("[EMA]"):
 
                     pass
@@ -17968,9 +18262,64 @@ class Live3DGui(QMainWindow):
                     self.log.insertPlainText(line + "\n")
                     self.log.moveCursor(self.log.textCursor().MoveOperation.End)
 
+    # ---- loading-time display (from the Start button until the output window opens) ----
+    @staticmethod
+    def _fmt_mmss(sec):
+        sec = int(max(0, round(sec)))
+        return f"{sec // 60}:{sec % 60:02d}"
+
+    def _loading_begin(self):
+        self._loading_active = True
+        self._loading_t0 = time.time()
+        self._loading_stage = "starting"
+        self._loading_remain = -1
+        self._loading_msg_t = time.time()
+        if getattr(self, "_loading_timer", None) is None:
+            self._loading_timer = QTimer(self)
+            self._loading_timer.setInterval(1000)
+            self._loading_timer.timeout.connect(self._loading_render)
+        self._loading_timer.start()
+        self._loading_render()
+
+    def _loading_end(self):
+        self._loading_active = False
+        _t = getattr(self, "_loading_timer", None)
+        if _t is not None:
+            _t.stop()
+        _l = getattr(self, "lbl_loading", None)
+        if _l is not None:
+            _l.setText("")
+            _l.setVisible(False)
+
+    def _loading_render(self):
+        if not getattr(self, "_loading_active", False):
+            return
+        now = time.time()
+        text = f"{self.t('loading_' + self._loading_stage)} | {self.t('loading_elapsed')} {self._fmt_mmss(now - self._loading_t0)}"
+        if self._loading_stage != "starting":
+            rem = self._loading_remain
+            if rem >= 0:
+                rem_s = "~" + self._fmt_mmss(rem - (now - self._loading_msg_t))
+            elif rem == -2:
+                rem_s = self.t("loading_almost")
+            else:
+                rem_s = self.t("loading_unknown")
+            text += f" | {self.t('loading_remaining')} {rem_s}"
+        self.lbl_loading.setText(text)
+        self.lbl_loading.setVisible(True)
+
+    def _on_process_error(self, err):
+        # The engine process could not even be started: no "finished" signal follows, so clear the loading line here.
+        try:
+            if err == QProcess.ProcessError.FailedToStart:
+                self._loading_end()
+        except Exception:
+            pass
+
     def _on_finished(self):
         self.btn_start.setEnabled(True)
         self.btn_stop.setEnabled(False)
+        self._loading_end()
         self.log.append("--- process finished ---")
         # Live Player: however the conversion ended (Stop button, ESC held, X of the output window), letterbox
         # removal goes back to OFF (checkbox + hotkey state label); the other modes keep their setting.
@@ -18583,6 +18932,7 @@ def main():
 
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+    _STARTUP_PROGRESS.start(args)          # loading-time display (until the output window opens)
 
     print(f"[CPU Performance] ratio={_CPU_HEADROOM_RATIO:.2f} (arg={getattr(args, 'cpu_headroom_ratio', None)}) "
           f"-> threads={_CPU_THREADS} (cpu_count={_CPU_COUNT})", flush=True)
@@ -18997,6 +19347,7 @@ def main():
         except Exception as e:
             print(f"[Cursor] cursor state on start warning: {e}", flush=True)
 
+    _STARTUP_PROGRESS.mark_window_created()   # output window / OpenXR viewer exists; the display ends once the start gate is open
     _low_vram = bool(getattr(args, "low_vram", False))
     if _low_vram:
         _frame_q_size, _result_q_size = 1, 1
