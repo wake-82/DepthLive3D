@@ -310,6 +310,7 @@ Creative Commons Attribution 3.0 (CC BY 3.0) 라이선스로 제공됩니다.
 "Low Poly Cinema" by b000f, CC BY 4.0 (modified)<br>
 원본: https://sketchfab.com/3d-models/low-poly-cinema-b7e7bdff0f0446b49c8c43643b160dd3<br>
 라이선스: https://creativecommons.org/licenses/by/4.0/<br>
+비상구 표지판 및 조명을 수정하고, 360° 이미지로 렌더링 하였습니다.<br>
 
 ## 다음 업데이트
 
