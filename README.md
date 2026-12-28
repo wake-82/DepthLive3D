@@ -311,6 +311,7 @@ Demo video has been converted from 2D to 3D using DepthLive3D.
 "Low Poly Cinema" by b000f, CC BY 4.0 (modified)<br>
 https://sketchfab.com/3d-models/low-poly-cinema-b7e7bdff0f0446b49c8c43643b160dd3<br>
 https://creativecommons.org/licenses/by/4.0/<br>
+Updated the EXIT signage and lighting, and rendered in 360°.<br>
 
 ## Next update
 
