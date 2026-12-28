@@ -275,6 +275,7 @@ A: VR 기기의 Hand Tracking(손 추적) 기능을 꺼주시면 오작동을 �
 - [NVIDIA TensorRT](https://developer.nvidia.com/tensorrt) — 독점 라이선스 (NVIDIA Software License Agreement)<br>
   선택적 가속 구성 요소입니다. 설치 프로그램으로 `tensorrt_cu12`를 설치하면 NVIDIA TensorRT 라이선스에 동의한 것으로 간주됩니다.<br>
   라이선스: https://docs.nvidia.com/deeplearning/tensorrt/latest/reference/sla.html
+- [nvidia-vfx-python-samples](https://github.com/NVIDIA-Maxine/nvidia-vfx-python-samples) — SPDX-라이선스-Identifier: MIT
 - [PyAV](https://github.com/PyAV-Org/PyAV) — BSD-3-Clause 라이선스<br>
   FFmpeg의 Python 바인딩입니다. Windows 휠에는 자체 FFmpeg 라이브러리가 포함되어 있습니다.
 - [python-sounddevice](https://github.com/spatialaudio/python-sounddevice) — MIT 라이선스<br>
@@ -304,6 +305,11 @@ Creative Commons Attribution 3.0 (CC BY 3.0) 라이선스로 제공됩니다.
 라이선스: https://creativecommons.org/licenses/by/3.0/
 
 데모 영상은 DepthLive3D를 사용하여 2D에서 3D로 변환되었습니다.
+
+## 3D 시네마
+"Low Poly Cinema" by b000f, CC BY 4.0 (modified)<br>
+원본: https://sketchfab.com/3d-models/low-poly-cinema-b7e7bdff0f0446b49c8c43643b160dd3<br>
+라이선스: https://creativecommons.org/licenses/by/4.0/<br>
 
 ## 다음 업데이트
 
