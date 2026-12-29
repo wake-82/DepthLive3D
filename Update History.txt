@@ -79,3 +79,11 @@ Added an Auto Convergence feature. Raising the Convergence value above 1.0 switc
 ■ Conversion3D
 
 Added an image conversion feature.
+
+========================================
+
+Version 3.5.1 Update Notes
+
+■ Live3D
+
+Added an estimated remaining time display to the UI during conversion.
