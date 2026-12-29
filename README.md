@@ -33,7 +33,6 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 * Added immersive 3D Cinema and 2D Cinema backgrounds for OpenXR. Inside the theater, you can change your seat by holding the grip button on your Quest controller and moving the controller up or down.
 * Added an option to view the OpenXR screen while lying down, and an option to grab and move the screen with the grip button.
 
----
 ## Requirements
 
 - **OS:** Windows 10/11 (64-bit)
