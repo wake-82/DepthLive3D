@@ -17,7 +17,7 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 - VDA-S, Depth Resolution 630, 3D Strength 3.0, Convergence 0.5, Edge Fix 1, Flicker Reduction OFF, Depth AA OFF, Depth Linear Compression ON, Medium Inpaint (Conversion 3D Only)
 
 ## Updates
-
+![preview](./cinema3d_preview.png)
 **Version 3.6 Update Notes**<br>
 
 **■ Common**
@@ -30,7 +30,6 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 * Fixed an issue where the program would be minimized or appear off to the left side of the screen.
 
 **■ Live3D**
-![preview](./cinema3d_preview.png)
 * Added immersive 3D Cinema and 2D Cinema backgrounds for OpenXR. Inside the theater, you can change your seat by holding the grip button on your Quest controller and moving the controller up or down.
 * Added an option to view the OpenXR screen while lying down, and an option to grab and move the screen with the grip button.
 
