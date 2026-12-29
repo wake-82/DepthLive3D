@@ -17,7 +17,7 @@ DepthLive3D는 AI 기반 뎁스맵 기술로 PC 화면을 실시간으로 3D로 
 - VDA-S, Depth Resolution 630, 3D Strength 3.0, Convergence 0.5, Edge Fix 1, Flicker Reduction OFF, Depth AA OFF, Depth Linear Compression ON, Medium Inpaint (Conversion 3D 전용)
 
 ## 업데이트
-
+![preview](./cinema3d_preview.png)
 **3.6 버전 업데이트 내역**<br>
 
 **■ 공통**
