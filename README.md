@@ -16,13 +16,25 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 [Camel Demo](https://youtu.be/2lOhxtOKalw?si=cLFCvIuXstRVbHc9)
 - VDA-S, Depth Resolution 630, 3D Strength 3.0, Convergence 0.5, Edge Fix 1, Flicker Reduction OFF, Depth AA OFF, Depth Linear Compression ON, Medium Inpaint (Conversion 3D Only)
 
+---
 ## Updates
 
-**Version 3.5.1 Update Notes**<br>
+**Version 3.6 Update Notes**<br>
+
+**■ Common**
+* Added NVIDIA VFX upscaling and frame interpolation. These features require an NVIDIA RTX 20 series or later graphics card and graphics driver version 570.65 or later.
+  * Note 1: Upscaling is supported on RTX 20 series or later, while frame interpolation requires RTX 40 series or later.
+  * Note 2: Upscaling is not available in PC mode because it is difficult to implement with the current capture architecture.
+  * Note 3: Upscaling and frame interpolation increase input latency. Using both at the same time is not recommended.
+  * Note 4: Using upscaling or frame interpolation with real-time 3D conversion increases the GPU load. We recommend using 720p or 1080p resolution with inpaint mode turned off.
+* UI options no longer change when you scroll with the mouse wheel.
+* Fixed an issue where the program would be minimized or appear off to the left side of the screen.
 
 **■ Live3D**
-* Added an estimated remaining time display to the UI during conversion.
+* Added immersive 3D Cinema and 2D Cinema backgrounds for OpenXR. Inside the theater, you can change your seat by holding the grip button on your Quest controller and moving the controller up or down.
+* Added an option to view the OpenXR screen while lying down, and an option to grab and move the screen with the grip button.
 
+---
 ## Requirements
 
 - **OS:** Windows 10/11 (64-bit)
@@ -70,6 +82,9 @@ you can install or reinstall them at any time by running install_tensorrt.bat or
 The program is creating an optimized cache file for your model and input size, which can take anywhere from a few seconds to several minutes. Once it is finished, the conversion starts automatically.
 This does not mean the program has crashed or stopped responding. Please wait until it completes.
 The cache is reused afterwards, so later runs start much faster. (A new cache is created when the input size changes, for example when letterbox removal is toggled.)
+
+3. NVIDIA VFX requires an NVIDIA RTX 20 series or newer graphics card and graphics driver version 570.65 or later.
+If NVIDIA VFX was not installed during the DepthLive3D setup, you can install it separately later by running Install_Nvidia VFX.bat once these requirements are met.
 
 ---
 
