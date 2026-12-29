@@ -16,7 +16,6 @@ DepthLive3D is a free program that uses AI-based depth mapping to convert your l
 [Camel Demo](https://youtu.be/2lOhxtOKalw?si=cLFCvIuXstRVbHc9)
 - VDA-S, Depth Resolution 630, 3D Strength 3.0, Convergence 0.5, Edge Fix 1, Flicker Reduction OFF, Depth AA OFF, Depth Linear Compression ON, Medium Inpaint (Conversion 3D Only)
 
----
 ## Updates
 
 **Version 3.6 Update Notes**<br>
